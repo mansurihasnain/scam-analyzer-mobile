@@ -1,0 +1,91 @@
+apply plugin: "com.android.application"
+apply plugin: "org.jetbrains.kotlin.android"
+
+import com.android.build.OutputFile
+
+/**
+ * The generated react.gradle file from react-native
+ * contains all the configuration for the React Native Android module.
+ */
+project.ext.react = [
+    enableHermes: true,  // clean and rebuild if changing
+    cliPath: rootProject.file("../node_modules/react-native"),
+]
+
+apply from: rootProject.file("../node_modules/react-native/react.gradle")
+
+/**
+ * Set this to true to create two separate APKs instead of one:
+ *   - An APK that only works on ARM devices
+ *   - An APK that only works on x86 devices
+ */
+def enableSeparateBuildPerCPUArchitecture = false
+
+/**
+ * Run Proguard to shrink the Java bytecode in release builds.
+ */
+def enableProguardInReleaseBuilds = false
+
+/**
+ * The preferred build flavor of JavaScriptCore.
+ */
+def jscFlavor = 'org.webkit:android-jsc-intl:+'
+
+/**
+ * Whether to enable the Hermes VM.
+ */
+def enableHermes = project.ext.react.get("enableHermes", true)
+
+android {
+    compileSdkVersion rootProject.ext.compileSdkVersion
+
+    namespace "com.scamanalyzer"
+    defaultConfig {
+        applicationId "com.scamanalyzer"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        versionCode 1
+        versionName "1.0.0"
+        testBuildType "release"
+    }
+    signingConfigs {
+        debug {
+            storeFile file("debug.keystore")
+            storePassword "android"
+            keyAlias "androiddebugkey"
+            keyPassword "android"
+        }
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
+        release {
+            signingConfig signingConfigs.debug
+            minifyEnabled enableProguardInReleaseBuilds
+            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions {
+        jvmTarget = '1.8'
+    }
+    ndkVersion rootProject.ext.ndkVersion
+    packagingOptions {
+        pickFirst 'lib/armeabi-v7a/libc++_shared.so'
+        pickFirst 'lib/arm64-v8a/libc++_shared.so'
+        pickFirst 'lib/x86_64/libc++_shared.so'
+        pickFirst 'lib/x86/libc++_shared.so'
+    }
+}
+
+dependencies {
+    implementation "com.facebook.react:react-android:+"
+    implementation project(":react-native-voice")
+    implementation project(":react-native-audio-record")
+    implementation project(":react-native-ws")
+    implementation project(":react-native-permissions")
+}

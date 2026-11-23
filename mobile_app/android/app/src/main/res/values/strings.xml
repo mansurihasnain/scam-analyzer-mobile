@@ -1,0 +1,6 @@
+<resources>
+    <string name="app_name">Scam Analyzer</string>
+    <string name="permission_rationale">Scam Analyzer needs microphone access to listen to ongoing call audio (on speakerphone) and detect social-engineering tactics in real time, entirely on-device.</string>
+    <string name="start_monitoring">Start Monitoring Call</string>
+    <string name="stop_monitoring">Stop Monitoring</string>
+</resources>

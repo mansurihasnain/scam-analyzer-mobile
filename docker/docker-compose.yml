@@ -1,0 +1,17 @@
+services:
+  scam-analyzer:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    ports:
+      - "8000:8000"
+      - "8501:8501"
+    volumes:
+      - ../models:/app/models
+      - ../config.yaml:/app/config.yaml
+    environment:
+      - PYTHONUNBUFFERED=1
+      - SCAM_ANALYZER_HOST=0.0.0.0
+      - SCAM_ANALYZER_PORT=8000
+    # Overrides the Dockerfile's Streamlit CMD with the realtime server.
+    command: ["python", "src/realtime_server.py"]

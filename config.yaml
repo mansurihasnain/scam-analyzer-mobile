@@ -1,0 +1,57 @@
+# Scam Analyzer Mobile configuration
+# Tuned against the architecture/cognitive design notes (hardware tiers + thresholds)
+
+pipeline:
+  sample_rate: 16000
+  tau: 0.70               # Stage 3 escalation threshold
+  temperature: 2.0        # temperature scaling for calibrated probabilities
+
+stage1:
+  vad: "silero_v5"        # silero_v5 | earshot | speechdetector (ios26)
+  diarization: "pyannote_3_0_int8"  # pyannote-segmentation-3.0 + WeSpeaker CAM++
+  deepfake_enabled: true
+  deepfake_model: "resnet18_bigru_attn"   # from mlvanguards/fraud-audio-detection
+  deepfake_checkpoint: "models/best_model_real.pth"
+  deepfake_device: "cpu"
+
+stage2:
+  asr_backend: "faster_whisper"   # faster_whisper | sherpa_onnx
+  asr_model: "tiny.en"
+  asr_language: "en"              # en | hi | en-hi | None (auto)
+  use_sherpa: false
+  download_asr_model: true        # auto-download a real sherpa-onnx ASR model
+  asr_model_dir: "models/asr"
+
+stage3:
+  pii_redaction: true
+  use_neural_classifier: false    # set true + provide DeBERTa/MiniLM ONNX
+  tau: 0.70
+
+stage4:
+  slm_backend: null               # llama_cpp | execu_torch | aicore | null (template)
+  slm_model_path: null            # e.g. models/qwen3-0.6b-q4_k_m.gguf
+  use_grammar: true               # GBNF constrained decoding
+
+ui:
+  demo_mode: true
+  theme: "light"
+
+ingestion:
+  android_adapters:
+    - file_observer
+    - telecom_companion
+    - accessibility_loopback
+  ios_adapters:
+    - share_extension
+    - speakerphone_loopback
+    - callkit_voip
+
+streaming:
+  sample_rate: 16000
+  chunk_ms: 200
+  turn_silence_ms: 600
+  min_speech_ms: 400
+  tau: 0.70
+  ws_host: "0.0.0.0"
+  ws_port: 8000
+  enable_deepfake: true

@@ -1,0 +1,56 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+build/
+dist/
+
+# --- Local data (large corpora, generated audio, cached downloads) ---
+data/
+*.parquet
+.asvspoof_cache/
+*.log
+*.tmp
+
+# --- Personal / recorded call audio and video (never commit real calls) ---
+*.wav
+*.mp3
+*.m4a
+*.mp4
+*.aac
+*.flac
+*.ogg
+*.webm
+
+# --- Model artifacts ---
+# Only the default research checkpoint is small enough (<100 MB) to ship.
+models/*.pth
+!models/best_model_real.pth
+models/asr/*
+!models/asr/.gitkeep
+
+# --- Mobile / native build outputs ---
+node_modules/
+mobile_app/node_modules/
+mobile_app/android/.gradle/
+mobile_app/android/build/
+mobile_app/android/app/build/
+mobile_app/ios/Pods/
+mobile_app/ios/build/
+native/android/.gradle/
+native/android/build/
+native/android/app/build/
+ios/build/
+*.apk
+*.aab
+*.keystore
+
+# --- OS ---
+.DS_Store
+Thumbs.db

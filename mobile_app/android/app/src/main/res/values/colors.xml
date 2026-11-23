@@ -1,0 +1,11 @@
+<resources>
+    <color name="primary">#DC2626</color>
+    <color name="primaryDark">#B91C1C</color>
+    <color name="background">#F9FAFB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="textPrimary">#111827</color>
+    <color name="textSecondary">#6B7280</color>
+    <color name="accentGreen">#10B981</color>
+    <color name="accentOrange">#D97706</color>
+    <color name="accentRed">#DC2626</color>
+</resources>
