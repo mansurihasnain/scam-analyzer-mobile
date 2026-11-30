@@ -1,0 +1,10 @@
+{
+  "val_eer": 0.1578,
+  "val_eer_threshold": 0.0309,
+  "calibrated_threshold": 0.31,
+  "val_f1_at_calibrated": 0.858,
+  "test_eer": 0.2515,
+  "test_eer_threshold": 0.091,
+  "best_epoch": 5,
+  "augmented": true
+}

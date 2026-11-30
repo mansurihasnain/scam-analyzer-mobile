@@ -8,6 +8,7 @@ probability for an isolated caller audio segment.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from typing import Optional, Tuple
@@ -43,10 +44,11 @@ class DeepfakeDetector:
         self,
         checkpoint_path: Optional[str | Path] = None,
         device: str | torch.device = "cpu",
-        threshold: float = 0.5,
+        threshold: Optional[float] = None,
     ):
         self.device = torch.device(device)
-        self.threshold = threshold
+        self._explicit_threshold = threshold is not None
+        self.threshold = float(threshold) if threshold is not None else 0.5
         self.model = CRNNWithAttn(pretrained=False).to(self.device)
         self.model.eval()
         self._loaded = False
@@ -68,6 +70,17 @@ class DeepfakeDetector:
         self.model.load_state_dict(state)
         self.model.eval()
         self._loaded = True
+        if not self._explicit_threshold:
+            meta = ckpt.with_suffix(".meta.json")
+            if meta.is_file():
+                try:
+                    info = json.loads(meta.read_text(encoding="utf-8"))
+                    if "calibrated_threshold" in info:
+                        self.threshold = float(info["calibrated_threshold"])
+                    elif "val_eer_threshold" in info:
+                        self.threshold = float(min(max(info["val_eer_threshold"], 0.30), 0.70))
+                except Exception:
+                    pass
 
     @torch.no_grad()
     def predict(

@@ -18,7 +18,7 @@ import numpy as np
 import torch
 
 from deepfake.inference import DeepfakeDetector
-from deepfake.train_real import ManifestDataset, eer, report
+from deepfake.train_real import ManifestDataset, report
 from torch.utils.data import DataLoader
 
 
@@ -47,13 +47,13 @@ def main():
             scores.append(torch.sigmoid(det.model(xb)).cpu().numpy().ravel())
     p = np.concatenate(scores)
     y = np.array([int(r["label"]) for r in rows])
-    overall = report("ALL", y, p)
+    overall, thr = report("ALL", y, p)
     for field in ("language", "source", "system_id"):
         for value in sorted({r.get(field, "") for r in rows}):
             idx = [i for i, r in enumerate(rows) if r.get(field, "") == value]
             if len(idx) > 20:
                 report(f"{field}={value}", y[idx], p[idx])
-    print(f"OVERALL_EER={overall*100:.2f}%")
+    print(f"OVERALL_EER={overall*100:.2f}% (thr={thr:.3f})")
 
 
 if __name__ == "__main__":

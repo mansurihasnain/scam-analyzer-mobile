@@ -13,7 +13,7 @@ stage1:
   deepfake_model: "resnet18_bigru_attn"   # from mlvanguards/fraud-audio-detection
   deepfake_checkpoint: "models/best_model_real.pth"
   deepfake_device: "cpu"
-  deepfake_threshold: 0.50
+  deepfake_threshold: null  # auto-loads calibrated threshold from .meta.json (fallback 0.50)
   deepfake_max_segments: 3
 
 stage2:

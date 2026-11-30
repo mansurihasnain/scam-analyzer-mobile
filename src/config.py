@@ -44,7 +44,7 @@ class Stage1Settings(BaseModel):
     deepfake_model: str = "resnet18_bigru_attn"
     deepfake_checkpoint: Optional[str] = "models/best_model_real.pth"
     deepfake_device: str = "cpu"
-    deepfake_threshold: float = 0.50
+    deepfake_threshold: Optional[float] = None
     deepfake_max_segments: int = 3
 
 

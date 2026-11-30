@@ -55,7 +55,7 @@ class ScamAnalyzerPipeline:
         deepfake_checkpoint: Optional[str] = None,
         deepfake_device: str = "cpu",
         deepfake_enabled: bool = True,
-        deepfake_threshold: float = 0.50,
+        deepfake_threshold: Optional[float] = None,
         deepfake_max_segments: int = 3,
         vad_backend: str = "energy",
         asr_model: str = "tiny.en",
@@ -99,7 +99,11 @@ class ScamAnalyzerPipeline:
             sample_rate=sample_rate,
             deepfake_detector=self.deepfake,
             vad_backend=vad_backend,
-            deepfake_threshold=deepfake_threshold,
+            deepfake_threshold=(
+                self.deepfake.threshold
+                if deepfake_threshold is None and self.deepfake is not None
+                else (deepfake_threshold if deepfake_threshold is not None else 0.50)
+            ),
             deepfake_max_segments=deepfake_max_segments,
         )
 
