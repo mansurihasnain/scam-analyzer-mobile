@@ -10,11 +10,10 @@
     "lint": "eslint ."
   },
   "dependencies": {
+    "buffer": "^6.0.3",
     "react": "18.2.0",
     "react-native": "0.73.6",
-    "@react-native-voice/voice": "^3.4.3",
     "react-native-audio-record": "^1.0.2",
-    "react-native-ws": "^1.0.1",
     "react-native-permissions": "^4.1.2"
   },
   "devDependencies": {

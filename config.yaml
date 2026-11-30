@@ -7,33 +7,38 @@ pipeline:
   temperature: 2.0        # temperature scaling for calibrated probabilities
 
 stage1:
-  vad: "silero_v5"        # silero_v5 | earshot | speechdetector (ios26)
+  vad: "silero_v5"        # silero_v5 | energy
   diarization: "pyannote_3_0_int8"  # pyannote-segmentation-3.0 + WeSpeaker CAM++
   deepfake_enabled: true
   deepfake_model: "resnet18_bigru_attn"   # from mlvanguards/fraud-audio-detection
   deepfake_checkpoint: "models/best_model_real.pth"
   deepfake_device: "cpu"
+  deepfake_threshold: 0.50
+  deepfake_max_segments: 3
 
 stage2:
   asr_backend: "faster_whisper"   # faster_whisper | sherpa_onnx
   asr_model: "tiny.en"
-  asr_language: "en"              # en | hi | en-hi | None (auto)
+  asr_language: "en"              # en | hi | gu | null (auto)
   use_sherpa: false
   download_asr_model: true        # auto-download a real sherpa-onnx ASR model
   asr_model_dir: "models/asr"
+  allow_stub_fallback: false      # keep false in production so silence never triggers fake scam text
 
 stage3:
   pii_redaction: true
-  use_neural_classifier: false    # set true + provide DeBERTa/MiniLM ONNX
+  use_neural_classifier: false    # set true + provide ONNX/HF classifier path
+  classifier_model_path: null
   tau: 0.70
+  temperature: 2.0
 
 stage4:
-  slm_backend: null               # llama_cpp | execu_torch | aicore | null (template)
+  slm_backend: null               # llama_cpp | null (deterministic template)
   slm_model_path: null            # e.g. models/qwen3-0.6b-q4_k_m.gguf
   use_grammar: true               # GBNF constrained decoding
 
 ui:
-  demo_mode: true
+  demo_mode: false
   theme: "light"
 
 ingestion:
@@ -51,7 +56,10 @@ streaming:
   chunk_ms: 200
   turn_silence_ms: 600
   min_speech_ms: 400
+  max_utterance_s: 15.0
   tau: 0.70
   ws_host: "0.0.0.0"
   ws_port: 8000
   enable_deepfake: true
+  demo_mode: false
+  max_history_turns: 10

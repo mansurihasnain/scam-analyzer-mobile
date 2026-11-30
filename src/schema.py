@@ -4,9 +4,6 @@ Output schema for the Cognitive Social-Engineering Analyzer (Stage 4).
 This mirrors the deterministic JSON payload specified in cognitive design notes so the
 explainer's output is directly consumable by the UI and by downstream reporting
 (e.g., cybercrime portal submissions / FIR drafts).
-
-Field ordering is intentional: evidence and reasoning come *before* classification
-fields, per grammar-constrained decoding best practices (architecture design notes §4).
 """
 
 from __future__ import annotations
@@ -90,7 +87,7 @@ class AnalyzerOutput(BaseModel):
     )
 
     @field_validator("overall_risk_score")
-    def _score_range(cls, v):
+    def _score_range(cls, v: int) -> int:
         if not 0 <= v <= 100:
             raise ValueError("risk score must be 0-100")
         return v
@@ -100,9 +97,14 @@ class AnalyzerOutput(BaseModel):
 # non-recursive per architecture design notes §4 to avoid parser crashes and slow sampling.
 GBNF_GRAMMAR = r'''
 root ::= object
-object ::= "{" ws "overall_risk_score" ws ":" ws number ws "," ws "threat_verdict" ws ":" ws string ws "," ws "tactics_detected" ws ":" ws array ws "," ws "deepfake_spoof_score" ws ":" ws number ws "," ws "deepfake_verdict" ws ":" ws string ws "," ws "reality_check_facts" ws ":" ws array ws "," ws "recommended_verification_steps" ws ":" ws array ws "," ws "escalation_threshold_crossed" ws ":" ws boolean ws "," ws "phase" ws ":" ws string ws "}" ws
-array ::= "[" ws (object_pair (ws "," ws object_pair)*)? ws "]"
-object_pair ::= "{" ws "tactic" ws ":" ws string ws "," ws "confidence" ws ":" ws number ws "," ws "timestamp" ws ":" ws string ws "," ws "exact_quote" ws ":" ws string ws "," ws "psychological_explanation" ws ":" ws string ws "}" ws
+object ::= "{" ws "\"overall_risk_score\"" ws ":" ws number ws "," ws "\"threat_verdict\"" ws ":" ws string ws "," ws "\"tactics_detected\"" ws ":" ws tactic-array ws "," ws "\"deepfake_spoof_score\"" ws ":" ws number-or-null ws "," ws "\"deepfake_verdict\"" ws ":" ws deepfake-verdict-or-null ws "," ws "\"reality_check_facts\"" ws ":" ws string-array ws "," ws "\"recommended_verification_steps\"" ws ":" ws string-array ws "," ws "\"escalation_threshold_crossed\"" ws ":" ws boolean ws "," ws "\"phase\"" ws ":" ws phase-enum ws "}" ws
+tactic-array ::= "[" ws (tactic-item (ws "," ws tactic-item)*)? ws "]"
+tactic-item ::= "{" ws "\"tactic\"" ws ":" ws tactic-enum ws "," ws "\"confidence\"" ws ":" ws number ws "," ws "\"timestamp\"" ws ":" ws string ws "," ws "\"exact_quote\"" ws ":" ws string ws "," ws "\"psychological_explanation\"" ws ":" ws string ws "}" ws
+string-array ::= "[" ws (string (ws "," ws string)*)? ws "]"
+tactic-enum ::= "\"Authority Impersonation\"" | "\"Artificial Urgency & Scarcity\"" | "\"Coercive Isolation\"" | "\"Technical / Financial Extraction\"" | "\"Reciprocity & Good Cop / Bad Cop\"" | "\"AI Voice Clone / Deepfake\""
+phase-enum ::= "\"fast_path\"" | "\"deep_path\""
+deepfake-verdict-or-null ::= "\"synthetic\"" | "\"human\"" | "null"
+number-or-null ::= number | "null"
 string ::= "\"" ([^"\\] | "\\" .)* "\""
 number ::= "-"? (0 | [1-9][0-9]*) ("." [0-9]+)?
 boolean ::= "true" | "false"
@@ -113,7 +115,7 @@ ws ::= [ \t\n\r]*
 SCHEMA_PROMPT_TEMPLATE = """You are an expert Cognitive Security Analyst and Behavioral Psychologist \
 specializing in financial fraud and social-engineering.
 
-Analyze the provided call transcript (SPEAKER_00 = caller, SPEAKER_01 = receiver).
+Analyze the provided call transcript ([CALLER_1] = caller, [USER] = receiver).
 Your goal is NOT merely to label the call "scam / not scam", but to deconstruct the \
 psychological manipulation so the receiver immediately understands the trick being \
 played on their mind.

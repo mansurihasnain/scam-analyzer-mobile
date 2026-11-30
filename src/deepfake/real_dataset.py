@@ -144,7 +144,7 @@ def prepare_split(split: str, need: dict[int, int], out_dir: Path, seed: int) ->
             path = outdir / name
             path.write_bytes(wav)
             manifest.append({
-                "path": str(path.relative_to(out_dir)),
+                "path": path.relative_to(out_dir).as_posix(),
                 "label": label,
                 "split": split,
                 "speaker_id": row["speaker_id"],

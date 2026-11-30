@@ -8,6 +8,7 @@ probability for an isolated caller audio segment.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Optional, Tuple
 
@@ -16,7 +17,19 @@ import torch
 from deepfake.models import CRNNWithAttn
 from deepfake.preprocess import preprocess_waveform
 
-_MODELS_DIR = Path(__file__).resolve().parents[2] / "models"
+
+def _resolve_models_dir() -> Path:
+    if os.environ.get("SCAM_ANALYZER_MODELS_DIR"):
+        return Path(os.environ["SCAM_ANALYZER_MODELS_DIR"]).expanduser().resolve()
+    if os.environ.get("SCAM_ANALYZER_HOME"):
+        return (Path(os.environ["SCAM_ANALYZER_HOME"]).expanduser() / "models").resolve()
+    cwd_models = Path.cwd() / "models"
+    if cwd_models.is_dir():
+        return cwd_models.resolve()
+    return (Path(__file__).resolve().parents[2] / "models").resolve()
+
+
+_MODELS_DIR = _resolve_models_dir()
 # Prefer the real-data checkpoint once it has been trained and installed.
 DEFAULT_CHECKPOINT = (
     _MODELS_DIR / "best_model_real.pth"

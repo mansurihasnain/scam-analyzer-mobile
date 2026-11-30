@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-  package="com.scamanalyzer">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-  <!-- Required for real-time call audio capture -->
+  <!-- Required for real-time speakerphone audio capture and local WS streaming -->
   <uses-permission android:name="android.permission.RECORD_AUDIO" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -11,24 +10,21 @@
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-  <!-- Post-call OEM dialer recording watcher (optional, for recorded-call analysis) -->
+  <!-- Post-call OEM dialer recording watcher (optional) -->
   <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
   <uses-permission android:name="android.permission.READ_CALL_LOG" />
   <uses-permission android:name="android.permission.READ_PHONE_STATE" />
   <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"
     android:maxSdkVersion="32" />
 
-  <!-- Telecom companion for live call screening (optional) -->
-  <uses-permission android:name="android.permission.MANAGE_ONGOING_CALLS" />
-  <uses-permission android:name="android.permission.BIND_INCALL_SERVICE" />
-  <uses-permission android:name="android.permission.BIND_ACCESSIBILITY_SERVICE" />
-
+  <!-- usesCleartextTraffic allows local LAN ws:// connections during dev/demo; use wss:// in production -->
   <application
     android:name=".MainApplication"
     android:label="@string/app_name"
     android:icon="@mipmap/ic_launcher"
-    android:roundIcon="@mipmap/ic_launcher_round"
+    android:roundIcon="@mipmap/ic_launcher"
     android:allowBackup="false"
+    android:usesCleartextTraffic="true"
     android:theme="@style/AppTheme">
     <activity
       android:name=".MainActivity"

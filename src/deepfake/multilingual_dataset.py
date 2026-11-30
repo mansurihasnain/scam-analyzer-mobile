@@ -240,8 +240,8 @@ def main():
                 r.setdefault("scam_label", "")
                 # ASVspoof files live under data/asvspoof2019/, not under the
                 # combined output directory.
-                if not r["path"].startswith("../asvspoof2019/"):
-                    r["path"] = str(Path("../asvspoof2019") / r["path"])
+                if not r["path"].replace("\\", "/").startswith("../asvspoof2019/"):
+                    r["path"] = (Path("../asvspoof2019") / r["path"].replace("\\", "/")).as_posix()
                 all_rows.append({k: r.get(k, "") for k in FIELDS})
 
     for lang, code in [("Hindi", "hi"), ("Gujarati", "gu")]:

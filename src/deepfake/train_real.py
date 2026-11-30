@@ -84,20 +84,21 @@ class ManifestDataset(Dataset):
 
     def __getitem__(self, i):
         row = self.rows[i]
+        rel_path = row["path"].replace("\\", "/")
         if self.augment:
             # Cannot reuse a clean Mel cache for augmented audio.
-            w, sr = sf.read(str(self.root / row["path"]), dtype="float32")
+            w, sr = sf.read(str(self.root / rel_path), dtype="float32")
             if w.ndim > 1:
                 w = w.mean(axis=1)
             w = augment_waveform(w, sr, self.rng)
             x = preprocess_waveform(torch.from_numpy(w), sr).squeeze(0)
             return x, float(int(row["label"]))
-        key = row["path"].replace("/", "_").replace("\\", "_") + ".pt"
+        key = rel_path.replace("/", "_") + ".pt"
         cache = self.cache_dir / key if self.cache_dir else None
         if cache is not None and cache.exists():
             x = torch.load(cache, map_location="cpu", weights_only=True)
         else:
-            w, sr = sf.read(str(self.root / row["path"]), dtype="float32")
+            w, sr = sf.read(str(self.root / rel_path), dtype="float32")
             if w.ndim > 1:
                 w = w.mean(axis=1)
             x = preprocess_waveform(torch.from_numpy(w), sr).squeeze(0)
@@ -155,6 +156,8 @@ def main():
                     help="DataLoader workers (speeds up first-pass caching).")
     ap.add_argument("--augment", action="store_true",
                     help="Apply telephony-channel augmentation during training.")
+    ap.add_argument("--device", default="auto",
+                    help="Training device: auto | cpu | cuda | mps")
     args = ap.parse_args()
 
     mpath = Path(args.manifest)
@@ -180,7 +183,16 @@ def main():
         print(f"holdout source '{args.holdout_source}': {len(holdout_rows)} clips "
               f"({len(train_rows)} train remain)")
 
-    device = torch.device("cpu")
+    if args.device == "auto":
+        if torch.cuda.is_available():
+            device = torch.device("cuda")
+        elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+            device = torch.device("mps")
+        else:
+            device = torch.device("cpu")
+    else:
+        device = torch.device(args.device)
+    print(f"Using device: {device}")
     cache_dir = Path(args.cache_dir) if args.cache_dir else None
     train_ds = ManifestDataset(train_rows, root, cache_dir, augment=args.augment)
     loader = DataLoader(train_ds, batch_size=args.batch_size, shuffle=True,

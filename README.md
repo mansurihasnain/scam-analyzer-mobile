@@ -437,11 +437,13 @@ python src/realtime_server.py
 # Override with SCAM_ANALYZER_HOST / SCAM_ANALYZER_PORT if needed.
 ```
 
-Or with Docker:
+Or with Docker (machine-independent, zero local Python/ffmpeg setup):
 
 ```bash
 cd docker
-docker compose up          # or: docker-compose up
+docker compose up --build                # realtime API + WebSocket server (port 8000)
+docker compose --profile ui up --build   # server (8000) + Streamlit UI (8501)
+docker compose run --rm scam-analyzer pytest -v  # run test suite inside container
 ```
 
 ### Mobile app (React Native)
@@ -450,14 +452,14 @@ Complete app in `mobile_app/`:
 
 | File | Purpose |
 |------|---------|
-| `mobile_app/App.js` | Permission handling, WebSocket audio streaming, real-time alert UI (caution banner + critical full-screen overlay) |
-| `mobile_app/package.json` | Dependencies (voice, audio-record, WebSocket, permissions) |
-| `mobile_app/android/app/src/main/AndroidManifest.xml` | Android permissions (RECORD_AUDIO, INTERNET, FOREGROUND_SERVICE, etc.) |
+| `mobile_app/App.js` | Permission handling, WebSocket audio streaming, server URL & demo toggle, real-time alert UI (caution banner + critical overlay) |
+| `mobile_app/package.json` | Dependencies (`react-native-audio-record`, `react-native-permissions`, `buffer`) |
+| `mobile_app/android/app/src/main/AndroidManifest.xml` | Android permissions (`RECORD_AUDIO`, `INTERNET`, `FOREGROUND_SERVICE`, etc.) |
 | `mobile_app/ios/scam_analyzer/Info.plist` | iOS usage descriptions (Microphone, Speech Recognition, background audio) |
 
 **Setup flow:**
 1. Install: `cd mobile_app && npm install`
-2. Update `WS_URL` in `App.js` to point at your Python server's IP:port.
+2. Launch (`npx react-native run-android` or `run-ios`) — or configure `DEFAULT_WS_URL` in `App.js` / edit the server URL directly in the app UI (`ws://10.0.2.2:8000/ws/analyze` for Android emulator, `ws://<YOUR-PC-IP>:8000/ws/analyze` for physical phone).
 3. Run: `npx react-native run-android` or `run-ios`
 4. On first launch, grant **Microphone** permission (asked during setup).
 5. Tap **Start Monitoring Call**, place the phone on speaker during the call.

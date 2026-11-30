@@ -1,28 +1,16 @@
 """
-Stage 4 - Cognitive Tactical Explanation Engine (on-device SLM).
+Stage 4 - Cognitive Tactical Explanation Engine (on-device SLM + fallback).
 
-Architecture design notes section 4:
-- Sequential memory swap: unload ASR buffers before SLM activation (mmap read-only).
-- Grammar-constrained JSON decoding (GBNF / XGrammar) - flat, non-recursive schema.
-- Field order: evidence before classification.
-- SLM options: Qwen3 0.6B, Gemma 3 1B, Qwen3 1.7B, Llama 3.2 1B/3B, Phi-4 Mini,
-  or OS Gemini Nano via Android AICore.
-
-cognitive design notes section 3/4:
-- Exact JSON output schema: overall_risk_score, threat_verdict, tactics_detected
-  (tactic, confidence, timestamp, exact_quote, psychological_explanation),
-  reality_check_facts, recommended_verification_steps.
-- LLM system prompt: Cognitive Deconstructor - quote binding, second-person empathy,
-  contrast illusion vs reality, false-positive guardrails.
-
-This module renders the ExplainerOutput (schema.AnalyzerOutput) either from a local
-SLM (llama.cpp / ExecuTorch GBNF, stubbed here) or a deterministic template fallback
-so the pipeline is fully runnable without model weights.
+Renders AnalyzerOutput (schema.AnalyzerOutput) via:
+  1. Local llama.cpp GBNF-constrained JSON decoding when ``slm_backend="llama_cpp"``
+     and a valid ``model_path`` is provided.
+  2. Deterministic Cognitive Deconstructor template fallback so the pipeline runs
+     reliably offline on constrained hardware without SLM weights.
 """
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Optional, Tuple
 
 from schema import (
     AnalyzerOutput,
@@ -32,8 +20,83 @@ from schema import (
     RECOMMENDED_STEPS,
     SCHEMA_PROMPT_TEMPLATE,
 )
-from stage1_acoustic import Stage1Output
-from stage3_triage import TriageResult
+from stage1_acoustic import SpeakerSegment, Stage1Output
+from stage3_triage import TACTIC_MARKERS, TriageResult
+
+
+def format_timestamp(start_s: float, end_s: float) -> str:
+    def _fmt(sec: float) -> str:
+        s = max(0, int(round(sec)))
+        return f"{s // 60:02d}:{s % 60:02d}"
+
+    return f"{_fmt(start_s)} - {_fmt(end_s)}"
+
+
+def find_quote_and_timestamp(
+    segments: List[SpeakerSegment],
+    lines: List[str],
+    keywords: List[str],
+    used: set,
+) -> Tuple[str, str]:
+    """Bind a tactic to the best matching transcript quote and segment timestamp."""
+    # Prefer matching directly against speaker segments so timestamps are exact.
+    for seg in segments:
+        if not seg.text:
+            continue
+        formatted = f"{seg.speaker}: {seg.text}"
+        low = formatted.lower()
+        if any(k in low for k in keywords) and formatted not in used:
+            return formatted, format_timestamp(seg.start, seg.end)
+
+    for idx, line in enumerate(lines):
+        low = line.lower()
+        if any(k in low for k in keywords) and line not in used:
+            ts = (
+                format_timestamp(segments[idx].start, segments[idx].end)
+                if idx < len(segments)
+                else "00:00 - 00:30"
+            )
+            return line, ts
+
+    for idx, line in enumerate(lines):
+        if ":" in line and line not in used:
+            ts = (
+                format_timestamp(segments[idx].start, segments[idx].end)
+                if idx < len(segments)
+                else "00:00 - 00:30"
+            )
+            return line, ts
+
+    if segments:
+        return (
+            f"{segments[0].speaker}: {segments[0].text}".strip(": "),
+            format_timestamp(segments[0].start, segments[0].end),
+        )
+    return (lines[0] if lines and lines[0] else "No speech detected."), "00:00 - 00:00"
+
+
+TACTIC_KEY_TO_INFO = {
+    "TACTIC_AUTHORITY_IMPERSONATION": (
+        "Authority Impersonation",
+        TACTIC_MARKERS["TACTIC_AUTHORITY_IMPERSONATION"],
+    ),
+    "TACTIC_ARTIFICIAL_URGENCY": (
+        "Artificial Urgency & Scarcity",
+        TACTIC_MARKERS["TACTIC_ARTIFICIAL_URGENCY"],
+    ),
+    "TACTIC_OTP_FINANCIAL_EXTRACTION": (
+        "Technical / Financial Extraction",
+        TACTIC_MARKERS["TACTIC_OTP_FINANCIAL_EXTRACTION"],
+    ),
+    "TACTIC_PSYCHOLOGICAL_MANIPULATION": (
+        "Coercive Isolation",
+        TACTIC_MARKERS["TACTIC_PSYCHOLOGICAL_MANIPULATION"],
+    ),
+    "TACTIC_RECIPROCITY": (
+        "Reciprocity & Good Cop / Bad Cop",
+        TACTIC_MARKERS["TACTIC_RECIPROCITY"],
+    ),
+}
 
 
 class Stage4Explainer:
@@ -48,6 +111,48 @@ class Stage4Explainer:
         self.use_grammar = use_grammar
         self._model = None
 
+    def _try_load_slm(self) -> None:
+        if self._model is not None or self.slm_backend != "llama_cpp" or not self.model_path:
+            return
+        try:
+            from llama_cpp import Llama  # type: ignore
+
+            self._model = Llama(model_path=self.model_path, n_ctx=2048, verbose=False)
+        except Exception:
+            self._model = None
+
+    def _explain_with_slm(
+        self,
+        triage: TriageResult,
+        stage1: Stage1Output,
+        deepfake_score: Optional[float],
+    ) -> Optional[AnalyzerOutput]:
+        self._try_load_slm()
+        if self._model is None:
+            return None
+        try:
+            from llama_cpp import LlamaGrammar  # type: ignore
+
+            prompt = self.build_system_prompt(
+                transcript=triage.sanitized_transcript,
+                prosody=f"overall_urgency={stage1.overall_urgency}",
+                triage_tags=", ".join(
+                    f"{k}={v}" for k, v in triage.tactic_scores.items() if v >= 0.3
+                ),
+                deepfake_score=deepfake_score,
+            )
+            grammar = LlamaGrammar.from_string(GBNF_GRAMMAR) if self.use_grammar else None
+            resp = self._model(
+                prompt,
+                max_tokens=768,
+                temperature=0.1,
+                grammar=grammar,
+            )
+            raw_text = resp["choices"][0]["text"].strip()
+            return AnalyzerOutput.model_validate_json(raw_text)
+        except Exception:
+            return None
+
     def explain(
         self,
         triage: TriageResult,
@@ -55,52 +160,67 @@ class Stage4Explainer:
         deepfake_score: Optional[float] = None,
         deepfake_verdict: Optional[str] = None,
     ) -> AnalyzerOutput:
+        if self.slm_backend == "llama_cpp" and self.model_path:
+            slm_out = self._explain_with_slm(triage, stage1, deepfake_score)
+            if slm_out is not None:
+                return slm_out
+
         transcript = triage.sanitized_transcript
         tactic_scores = triage.tactic_scores
         overall_risk = triage.overall_risk
         escalate = triage.escalate
 
         tactics_detected: List[DetectedTactic] = []
-        lines = transcript.split("\n")
+        lines = [ln for ln in transcript.split("\n") if ln.strip()]
+        used_quotes: set[str] = set()
 
-        # Maps each Stage 3 tactic key -> (display name, quote-binding keywords)
-        TACTIC_KEY_TO_INFO = {
-            "TACTIC_AUTHORITY_IMPERSONATION": (
-                "Authority Impersonation",
-                ["cbi", "rbi", "customs", "inspector", "warrant", "arrest",
-                 "digital arrest", "official secrets"],
-            ),
-            "TACTIC_ARTIFICIAL_URGENCY": (
-                "Artificial Urgency & Scarcity",
-                ["within 2 hours", "immediate", "tonight", "do not disconnect",
-                 "account freeze", "suspended"],
-            ),
-            "TACTIC_OTP_FINANCIAL_EXTRACTION": (
-                "Technical / Financial Extraction",
-                ["otp", "upi", "transfer", "safe account", "verification",
-                 "anydesk", "screen share"],
-            ),
-            "TACTIC_PSYCHOLOGICAL_MANIPULATION": (
-                "Coercive Isolation",
-                ["do not tell", "stay on the call", "family", "national security"],
-            ),
-        }
-
-        used_quotes = set()
         for key, (tactic, keywords) in TACTIC_KEY_TO_INFO.items():
-            conf = tactic_scores.get(key, 0)
+            conf = tactic_scores.get(key, 0.0)
             if conf < 0.30:
                 continue
-            quote = self._find_quote(lines, keywords, used_quotes)
+            quote, ts = find_quote_and_timestamp(
+                stage1.segments, lines, keywords, used_quotes
+            )
             used_quotes.add(quote)
             explanation = self._explain_tactic(tactic, quote)
             tactics_detected.append(
                 DetectedTactic(
-                    tactic=tactic,
+                    tactic=tactic,  # type: ignore[arg-type]
                     confidence=round(conf, 3),
-                    timestamp=self._timestamp_for(lines, quote),
+                    timestamp=ts,
                     exact_quote=quote,
                     psychological_explanation=explanation,
+                )
+            )
+
+        if (
+            deepfake_verdict == "synthetic"
+            or tactic_scores.get("TACTIC_DEEPFAKE", 0.0) >= 0.70
+        ):
+            df_conf = round(
+                float(deepfake_score if deepfake_score is not None else tactic_scores.get("TACTIC_DEEPFAKE", 0.8)),
+                3,
+            )
+            caller_seg = stage1.caller_segments[0] if stage1.caller_segments else None
+            ts = (
+                format_timestamp(caller_seg.start, caller_seg.end)
+                if caller_seg
+                else "00:00 - 00:04"
+            )
+            quote = (
+                f"{caller_seg.speaker}: {caller_seg.text}".strip(": ")
+                if caller_seg and caller_seg.text
+                else "[Caller acoustic segment]"
+            )
+            tactics_detected.append(
+                DetectedTactic(
+                    tactic="AI Voice Clone / Deepfake",
+                    confidence=min(max(df_conf, 0.0), 1.0),
+                    timestamp=ts,
+                    exact_quote=quote,
+                    psychological_explanation=self._explain_tactic(
+                        "AI Voice Clone / Deepfake", quote
+                    ),
                 )
             )
 
@@ -133,19 +253,6 @@ class Stage4Explainer:
             escalation_threshold_crossed=escalate,
             phase="deep_path" if escalate else "fast_path",
         )
-
-    def _find_quote(self, lines: List[str], keywords: List[str], used: set) -> str:
-        for line in lines:
-            low = line.lower()
-            if any(k in low for k in keywords) and line not in used:
-                return line
-        for line in lines:
-            if ":" in line and line not in used:
-                return line
-        return lines[0] if lines else "No transcript available."
-
-    def _timestamp_for(self, lines: List[str], quote: str) -> str:
-        return "00:00 - 00:30"
 
     def _explain_tactic(self, tactic: str, quote: str) -> str:
         explanations = {
@@ -181,7 +288,9 @@ class Stage4Explainer:
             "The caller is using psychological pressure to manipulate your compliance.",
         )
 
-    def _verdict(self, risk_score: int, tactics: List[DetectedTactic], deepfake: Optional[str]) -> str:
+    def _verdict(
+        self, risk_score: int, tactics: List[DetectedTactic], deepfake: Optional[str]
+    ) -> str:
         if risk_score >= 80:
             base = "Critical"
         elif risk_score >= 50:

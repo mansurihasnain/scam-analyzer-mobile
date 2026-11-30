@@ -1,40 +1,11 @@
 apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 
-import com.android.build.OutputFile
+react {
+    /* Autolinking & Hermes configuration */
+}
 
-/**
- * The generated react.gradle file from react-native
- * contains all the configuration for the React Native Android module.
- */
-project.ext.react = [
-    enableHermes: true,  // clean and rebuild if changing
-    cliPath: rootProject.file("../node_modules/react-native"),
-]
-
-apply from: rootProject.file("../node_modules/react-native/react.gradle")
-
-/**
- * Set this to true to create two separate APKs instead of one:
- *   - An APK that only works on ARM devices
- *   - An APK that only works on x86 devices
- */
-def enableSeparateBuildPerCPUArchitecture = false
-
-/**
- * Run Proguard to shrink the Java bytecode in release builds.
- */
 def enableProguardInReleaseBuilds = false
-
-/**
- * The preferred build flavor of JavaScriptCore.
- */
-def jscFlavor = 'org.webkit:android-jsc-intl:+'
-
-/**
- * Whether to enable the Hermes VM.
- */
-def enableHermes = project.ext.react.get("enableHermes", true)
 
 android {
     compileSdkVersion rootProject.ext.compileSdkVersion
@@ -83,9 +54,8 @@ android {
 }
 
 dependencies {
-    implementation "com.facebook.react:react-android:+"
-    implementation project(":react-native-voice")
-    implementation project(":react-native-audio-record")
-    implementation project(":react-native-ws")
-    implementation project(":react-native-permissions")
+    implementation "com.facebook.react:react-android"
+    implementation "com.facebook.react:hermes-android"
 }
+
+apply from: file("../../node_modules/@react-native-community/cli-platform-android/native_modules.gradle"); applyNativeModulesAppBuildGradle(project)

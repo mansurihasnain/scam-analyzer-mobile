@@ -5,8 +5,16 @@ venv
 __pycache__
 *.py[cod]
 .pytest_cache
+.mypy_cache
+.ruff_cache
+build/
+dist/
+*.egg-info/
 data/
 *.parquet
+.asvspoof_cache/
+*.log
+*.tmp
 *.wav
 *.mp3
 *.m4a
@@ -18,7 +26,7 @@ data/
 models/*.pth
 !models/best_model_real.pth
 models/asr/*
+!models/asr/.gitkeep
 docker/
 mobile_app/
 native/
-tests/

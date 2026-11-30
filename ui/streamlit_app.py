@@ -1,5 +1,5 @@
 """
-Streamlit demo UI for the Scam Analyzer Mobile pipeline.
+Streamlit demo & forensic inspection UI for Scam Analyzer Mobile.
 
 Run:  streamlit run ui/streamlit_app.py
       (from the repository root)
@@ -8,23 +8,23 @@ Run:  streamlit run ui/streamlit_app.py
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import sys
 import tempfile
 from pathlib import Path
 
-import numpy as np
 import streamlit as st
 
-# Allow running both as `streamlit run ui/streamlit_app.py` and as a module
-import sys
-from pathlib import Path as _P
-
-ROOT = _P(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 if str(ROOT / "src") not in sys.path:
     sys.path.insert(0, str(ROOT / "src"))
 
+from config import load_config  # noqa: E402
 from pipeline import ScamAnalyzerPipeline  # noqa: E402
+from stage3_triage import TACTIC_DISPLAY_NAMES  # noqa: E402
 
 
 st.set_page_config(
@@ -56,6 +56,8 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
+cfg = load_config()
+
 st.title("🛡️ Scam Analyzer Mobile")
 st.caption(
     "Low-compute, on-device social-engineering detection — audio deepfake "
@@ -70,29 +72,47 @@ with st.sidebar:
         type=["wav", "flac", "mp3", "mp4", "m4a", "aac", "ogg", "opus", "webm"],
         help="MP4/M4A/AAC are decoded with ffmpeg. Install ffmpeg if conversion fails.",
     )
-    run_deepfake = st.checkbox("Run audio deepfake detector (Stage 1A)", value=True)
+    run_deepfake = st.checkbox(
+        "Run audio deepfake detector (Stage 1A)",
+        value=cfg.stage1.deepfake_enabled,
+    )
     use_demo_transcript = st.checkbox(
-        "Demo mode: use scripted scam transcript (no ASR)", value=False,
+        "Demo mode: use scripted scam transcript (no ASR)",
+        value=cfg.ui.demo_mode,
         help="Skips the ASR model and injects the built-in digital-arrest scam "
              "utterances so the critical path is guaranteed to fire.",
     )
+    asr_models = ["tiny.en", "tiny", "base", "small"]
+    default_model_idx = (
+        asr_models.index(cfg.stage2.asr_model)
+        if cfg.stage2.asr_model in asr_models
+        else 0
+    )
     asr_model = st.selectbox(
-        "ASR model", ["tiny.en", "tiny", "base", "small"], index=0,
+        "ASR model",
+        asr_models,
+        index=default_model_idx,
         help="Use 'tiny' or larger for Hindi/Gujarati; 'tiny.en' is English-only.",
     )
-    asr_lang = st.selectbox("ASR language", ["Auto", "en", "hi", "gu"], index=0)
+    langs = ["Auto", "en", "hi", "gu"]
+    default_lang = cfg.stage2.asr_language or "Auto"
+    default_lang_idx = langs.index(default_lang) if default_lang in langs else 0
+    asr_lang = st.selectbox("ASR language", langs, index=default_lang_idx)
+
+    st.divider()
+    st.subheader("System Readiness")
+    ckpt_path = cfg.resolve_path(cfg.stage1.deepfake_checkpoint)
+    ffmpeg_ok = bool(os.environ.get("FFMPEG_BIN") or shutil.which("ffmpeg"))
+    st.write(f"Deepfake weights: {'✅ Ready' if ckpt_path and Path(ckpt_path).exists() else '⚠️ Missing'}")
+    st.write(f"FFmpeg decoder: {'✅ Ready' if ffmpeg_ok else '⚠️ WAV/FLAC only'}")
+    st.write(f"Escalation threshold: τ = {cfg.stage3.tau:.2f}")
+
     st.divider()
     st.subheader("Pipeline stages")
     st.write("1. Acoustic Gate (VAD + prosody + diarization)")
-    st.write("2. Edge ASR (faster-whisper demo stub)")
+    st.write("2. Edge ASR (faster-whisper / sherpa-onnx)")
     st.write("3. PII excision + semantic triage (τ = 0.70)")
     st.write("4. Cognitive SLM explanation (grammar-constrained JSON)")
-    st.divider()
-    st.markdown(
-        "Integrated deepfake model architecture from "
-        "[mlvanguards/fraud-audio-detection](https://github.com/mlvanguards/fraud-audio-detection) "
-        "(ResNet18 + Bi-GRU)."
-    )
 
 
 def verdict_class(score: int) -> str:
@@ -110,96 +130,102 @@ def render_result(res):
     st.divider()
     st.subheader("Analysis Result")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3, col4 = st.columns(4)
     with col1:
         st.metric("Risk Score", f"{exp.overall_risk_score} / 100")
     with col2:
         st.metric("Phase", exp.phase.replace("_", " ").title())
     with col3:
         st.metric("Escalated", "Yes" if res.escalated else "No")
+    with col4:
+        st.metric("ASR Backend", res.asr.backend)
 
     cls = verdict_class(exp.overall_risk_score)
     st.markdown(
         f"<div class='verdict-box {cls}'>"
         f"<div style='font-size:1.25rem;font-weight:700;'>{exp.threat_verdict}</div>"
         f"<div class='small'>Deepfake: {exp.deepfake_verdict or 'n/a'} "
-        f"| score: {exp.deepfake_spoof_score if exp.deepfake_spoof_score is not None else 'n/a'}</div>"
+        f"| score: {f'{exp.deepfake_spoof_score:.3f}' if exp.deepfake_spoof_score is not None else 'n/a'}</div>"
         f"</div>",
         unsafe_allow_html=True,
     )
 
-    # Stage 1 details
     with st.expander("Stage 1 - Acoustic & Diarization", expanded=False):
         s1 = res.stage1
-        st.write(f"Duration: {s1.duration_seconds:.2f}s | Segments: {len(s1.segments)}")
+        st.write(
+            f"Duration: {s1.duration_seconds:.2f}s | Segments: {len(s1.segments)} | VAD: {s1.vad_backend}"
+        )
         st.write(f"Overall urgency: {s1.overall_urgency}")
         st.write(f"Caller segments: {len(s1.caller_segments)} | User segments: {len(s1.user_segments)}")
         if s1.deepfake_spoof_score is not None:
             st.write(f"Deepfake spoof score: {s1.deepfake_spoof_score:.3f} ({s1.deepfake_verdict})")
-        for seg in s1.segments[:6]:
+        for seg in s1.segments[:8]:
             st.caption(
                 f"{seg.speaker} [{seg.start:.1f}s-{seg.end:.1f}s] "
-                f"urgency={seg.prosody['urgency_score'] if seg.prosody else 'n/a'}"
+                f"urgency={seg.prosody['urgency_score'] if seg.prosody else 'n/a'} "
+                f"text={seg.text[:80] if seg.text else ''}"
             )
 
-    # Stage 3 triage
-    with st.expander("Stage 3 - Triage Details", expanded=False):
+    with st.expander("Stage 2 & 3 - Sanitized Transcript & Triage", expanded=False):
         t = res.triage
         st.write(f"Overall risk: {t.overall_risk} | Level: {t.risk_level}")
         st.write(f"Asymmetric rule: {t.asymmetry[0]} (base {t.asymmetry[1]})")
-        st.write(f"PII redacted: {len(t.pii_matches)} span(s)")
-        if t.tactics_detected:
-            st.write("Tactics detected:")
-            for td in t.tactics_detected:
+        st.write(f"PII redacted: {len(t.pii_matches)} span(s) | Lexical hits: {len(t.keyword_hits)}")
+        if t.sanitized_transcript:
+            st.text_area(
+                "PII-Redacted Transcript",
+                value=t.sanitized_transcript,
+                height=120,
+                disabled=True,
+            )
+        for key, val in t.tactic_scores.items():
+            label = TACTIC_DISPLAY_NAMES.get(key, key)
+            st.progress(min(max(float(val), 0.0), 1.0), text=f"{label}: {val:.2f}")
+
+    with st.expander("Stage 4 - Cognitive Explanation Card", expanded=True):
+        if exp.tactics_detected:
+            for td in exp.tactics_detected:
                 st.markdown(
-                    f"<div class='tactic-card'><b>{td['tactic']}</b> "
-                    f"(confidence {td['confidence']})</div>",
+                    f"<div class='tactic-card'>"
+                    f"<b>{td.tactic}</b> (confidence {td.confidence})<br>"
+                    f"<span class='small'><i>\"{td.exact_quote}\"</i> [{td.timestamp}]</span><br>"
+                    f"{td.psychological_explanation}</div>",
                     unsafe_allow_html=True,
                 )
+        else:
+            st.info("No high-risk social-engineering tactics detected.")
 
-    # Stage 4 explanation
-    with st.expander("Stage 4 - Cognitive Explanation Card", expanded=True):
-        for td in exp.tactics_detected:
-            st.markdown(
-                f"<div class='tactic-card'>"
-                f"<b>{td.tactic}</b> (confidence {td.confidence})<br>"
-                f"<span class='small'><i>\"{td.exact_quote}\"</i> [{td.timestamp}]</span><br>"
-                f"{td.psychological_explanation}</div>",
-                unsafe_allow_html=True,
-            )
-        st.markdown("**Reality check:**")
-        for f in exp.reality_check_facts:
-            st.write("• " + f)
-        st.markdown("**Recommended steps:**")
-        for s in exp.recommended_verification_steps:
-            st.write("• " + s)
+        if exp.reality_check_facts:
+            st.markdown("**Reality check:**")
+            for f in exp.reality_check_facts:
+                st.write("• " + f)
+        if exp.recommended_verification_steps:
+            st.markdown("**Recommended steps:**")
+            for s in exp.recommended_verification_steps:
+                st.write("• " + s)
 
-    # Raw JSON
-    with st.expander("Raw JSON output (schema)", expanded=False):
-        st.code(json.dumps(exp.model_dump(), indent=2), language="json")
+    with st.expander("Raw JSON output & Export", expanded=False):
+        payload_json = json.dumps(exp.model_dump(), indent=2)
+        st.download_button(
+            label="Download Incident Report (JSON)",
+            data=payload_json,
+            file_name="scam_analysis_report.json",
+            mime="application/json",
+        )
+        st.code(payload_json, language="json")
 
 
 @st.cache_resource(show_spinner=False)
-def get_pipeline(force_stub: bool, model_name: str, language: str):
-    """Cache the pipeline so Whisper is loaded once per configuration."""
-    return ScamAnalyzerPipeline(
-        sample_rate=16000,
-        tau=0.70,
-        deepfake_checkpoint=None,
-        deepfake_device="cpu",
-        asr_model=model_name,
-        asr_language=None if language == "Auto" else language,
-        asr_force_stub=force_stub,
-        slm_backend=None,
-        slm_model_path=None,
-    )
+def get_pipeline(model_name: str, language: str):
+    """Cache the pipeline so Whisper and ResNet18+Bi-GRU load once per config."""
+    c = load_config()
+    c.stage2.asr_model = model_name
+    c.stage2.asr_language = None if language == "Auto" else language
+    return ScamAnalyzerPipeline.from_config(c, asr_force_stub=False)
 
 
 if uploaded is not None:
-    # Preserve the original extension so the pipeline can pick the right decoder
-    # (soundfile for wav/flac/ogg, ffmpeg for mp4/m4a/aac/webm).
     suffix = Path(uploaded.name).suffix.lower() or ".wav"
-    # A fresh private directory per rerun avoids cross-user/process collisions.
     with tempfile.TemporaryDirectory(prefix="scam_analyzer_upload_") as upload_dir:
         tmp_path = Path(upload_dir) / f"uploaded{suffix}"
         tmp_path.write_bytes(uploaded.read())
@@ -214,13 +240,19 @@ if uploaded is not None:
         if st.button("Analyze call", type="primary"):
             with st.spinner("Running four-stage pipeline..."):
                 try:
-                    pipe = get_pipeline(use_demo_transcript, asr_model, asr_lang)
-                    result = pipe.analyze_file(str(tmp_path), run_deepfake=run_deepfake)
+                    pipe = get_pipeline(asr_model, asr_lang)
+                    result = pipe.analyze_file(
+                        str(tmp_path),
+                        run_deepfake=run_deepfake,
+                        force_stub=use_demo_transcript,
+                    )
                     render_result(result)
                     st.success("Analysis complete.")
                 except Exception as e:
                     st.error(f"Pipeline error: {e}")
                     st.exception(e)
 else:
-    st.info("Upload a call recording to begin. Demo mode uses a built-in ASR stub and "
-            "deterministic explanation templates, so no model weights or API keys are required.")
+    st.info(
+        "Upload a call recording to begin. Toggle Demo Mode in the sidebar to "
+        "inject the built-in digital-arrest transcript offline."
+    )
